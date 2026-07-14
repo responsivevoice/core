@@ -1,6 +1,6 @@
 # Publishes the released package. PUBLISH_TARGET (org-level Actions variable,
-# default 'ghpr') selects the registry: 'ghpr' = GitHub Packages alpha (current);
-# 'npm' = public npmjs via OIDC trusted publishing (auto-provenance). Source-only:
+# default 'ghpr') selects the registry: 'npm' (current) = public npmjs via OIDC
+# trusted publishing (auto-provenance); 'ghpr' = GitHub Packages. Source-only:
 # dist is built here at publish time, not shipped in the split repo.
 name: Publish to registry
 
