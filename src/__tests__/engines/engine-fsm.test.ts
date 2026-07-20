@@ -50,16 +50,12 @@ describe('engine FSM', () => {
       expect(reduce(states.idle, events.speak)).toEqual({ kind: 'loading', utterance: u2 });
     });
 
-    it.each([
-      'playStarted',
-      'pause',
-      'resume',
-      'cancel',
-      'completed',
-      'error',
-    ] as const)('%s: idle is a no-op (returns same reference)', (eventKind) => {
-      expect(reduce(states.idle, events[eventKind])).toBe(states.idle);
-    });
+    it.each(['playStarted', 'pause', 'resume', 'cancel', 'completed', 'error'] as const)(
+      '%s: idle is a no-op (returns same reference)',
+      (eventKind) => {
+        expect(reduce(states.idle, events[eventKind])).toBe(states.idle);
+      }
+    );
   });
 
   describe('reduce — transitions from loading', () => {
@@ -90,12 +86,12 @@ describe('engine FSM', () => {
       expect(reduce(states.loading, events.error)).toEqual({ kind: 'idle' });
     });
 
-    it.each([
-      'speak',
-      'resume',
-    ] as const)('%s: loading is a no-op (returns same reference)', (eventKind) => {
-      expect(reduce(states.loading, events[eventKind])).toBe(states.loading);
-    });
+    it.each(['speak', 'resume'] as const)(
+      '%s: loading is a no-op (returns same reference)',
+      (eventKind) => {
+        expect(reduce(states.loading, events[eventKind])).toBe(states.loading);
+      }
+    );
   });
 
   describe('reduce — transitions from speaking', () => {
@@ -119,13 +115,12 @@ describe('engine FSM', () => {
       expect(reduce(states.speaking, events.error)).toEqual({ kind: 'idle' });
     });
 
-    it.each([
-      'speak',
-      'playStarted',
-      'resume',
-    ] as const)('%s: speaking is a no-op (returns same reference)', (eventKind) => {
-      expect(reduce(states.speaking, events[eventKind])).toBe(states.speaking);
-    });
+    it.each(['speak', 'playStarted', 'resume'] as const)(
+      '%s: speaking is a no-op (returns same reference)',
+      (eventKind) => {
+        expect(reduce(states.speaking, events[eventKind])).toBe(states.speaking);
+      }
+    );
   });
 
   describe('reduce — transitions from paused (resumePhase=loading)', () => {
@@ -148,13 +143,12 @@ describe('engine FSM', () => {
       expect(reduce(states.pausedFromLoading, events.error)).toEqual({ kind: 'idle' });
     });
 
-    it.each([
-      'speak',
-      'playStarted',
-      'pause',
-    ] as const)('%s: paused(loading) is a no-op (returns same reference)', (eventKind) => {
-      expect(reduce(states.pausedFromLoading, events[eventKind])).toBe(states.pausedFromLoading);
-    });
+    it.each(['speak', 'playStarted', 'pause'] as const)(
+      '%s: paused(loading) is a no-op (returns same reference)',
+      (eventKind) => {
+        expect(reduce(states.pausedFromLoading, events[eventKind])).toBe(states.pausedFromLoading);
+      }
+    );
   });
 
   describe('reduce — transitions from paused (resumePhase=speaking)', () => {
@@ -177,13 +171,14 @@ describe('engine FSM', () => {
       expect(reduce(states.pausedFromSpeaking, events.error)).toEqual({ kind: 'idle' });
     });
 
-    it.each([
-      'speak',
-      'playStarted',
-      'pause',
-    ] as const)('%s: paused(speaking) is a no-op (returns same reference)', (eventKind) => {
-      expect(reduce(states.pausedFromSpeaking, events[eventKind])).toBe(states.pausedFromSpeaking);
-    });
+    it.each(['speak', 'playStarted', 'pause'] as const)(
+      '%s: paused(speaking) is a no-op (returns same reference)',
+      (eventKind) => {
+        expect(reduce(states.pausedFromSpeaking, events[eventKind])).toBe(
+          states.pausedFromSpeaking
+        );
+      }
+    );
   });
 
   describe('runActions — entry actions on transitions', () => {

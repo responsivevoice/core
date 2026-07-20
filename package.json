@@ -71,21 +71,21 @@
     "@responsivevoice/types": "^2.0.2"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.3",
+    "@arethetypeswrong/cli": "^0.18.5",
     "@babel/core": "^7.29.7",
     "@babel/preset-env": "^7.29.7",
     "@babel/preset-typescript": "^7.29.7",
-    "@microsoft/api-extractor": "^7.58.7",
+    "@microsoft/api-extractor": "^7.58.9",
     "@rollup/plugin-babel": "^7.1.0",
     "@types/node": "^25.9.1",
-    "@vitest/coverage-v8": "^4.1.8",
+    "@vitest/coverage-v8": "^4.1.10",
     "core-js": "^3.49.0",
     "jsdom": "^29.1.1",
     "mse-audio-wrapper": "^1.4.15",
     "publint": "^0.3.21",
-    "tsdown": "^0.22.1",
+    "tsdown": "^0.22.7",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.8"
+    "vitest": "^4.1.10"
   },
   "engines": {
     "node": ">=16"
@@ -95,7 +95,7 @@
     "overrides": {
       "defu@<=6.1.4": ">=6.1.5",
       "yaml@>=2.0.0 <2.8.3": "^2.8.3",
-      "@mdn/browser-compat-data": "^8.0.4"
+      "@mdn/browser-compat-data": "^8.0.7"
     }
   },
   "devEngines": {
