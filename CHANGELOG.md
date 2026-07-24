@@ -1,5 +1,14 @@
 # @responsivevoice/core
 
+## 2.0.4
+
+### Patch Changes
+
+- Updated dependencies:
+  - @responsivevoice/features@2.1.0
+  - @responsivevoice/types@2.1.0
+  - @responsivevoice/api-client@2.0.4
+
 ## 2.0.3
 
 ### Patch Changes
