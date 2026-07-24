@@ -16,7 +16,7 @@ import type {
   WebsiteConfigResponse,
   WebsiteFeatures,
 } from '@responsivevoice/types';
-import { DEFAULT_WEBSITE_FEATURES } from '@responsivevoice/types';
+import { DEFAULT_WEBSITE_FEATURES, WebsiteFeaturesSchema } from '@responsivevoice/types';
 import { AnalyticsTracker } from './analytics';
 import { getCachedServerUrl, setCachedServerUrl } from './cache/server-url-cache';
 import {
@@ -1160,7 +1160,7 @@ export class ResponsiveVoiceCore {
         result[key] = value;
       }
     }
-    return result as WebsiteFeatures;
+    return WebsiteFeaturesSchema.parse(result);
   }
 
   /** Default config used in demo mode when no server fetch happens. */

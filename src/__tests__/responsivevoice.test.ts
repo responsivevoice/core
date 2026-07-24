@@ -3,7 +3,7 @@ import type { SpeakOptions } from '../engines';
 import { needsiOSUnlock, unlockiOSAudio } from '../permissions';
 import { resetPlatformInfo } from '../platform';
 import { getResponsiveVoice, ResponsiveVoice, resetResponsiveVoice } from '../responsivevoice';
-import type { ResolveVoiceHook } from '../responsivevoice-core';
+import type { ResolveVoiceHook, ResponsiveVoiceInitOptions } from '../responsivevoice-core';
 import type { ResolvedVoice } from '../voice';
 
 // Mock the api-client module with proper class syntax
@@ -156,6 +156,33 @@ describe('ResponsiveVoice', () => {
       await rv!.init();
 
       expect(rv!.isReady()).toBe(true);
+    });
+
+    it('normalizes coercible feature overrides through the schema before activating', async () => {
+      const demo = new ResponsiveVoice();
+      const activateSpy = vi.spyOn(demo.features, 'activate');
+
+      // Boolean shorthands only the schema expands: controls.brand, miniPlayer.
+      await demo.init({
+        features: {
+          webPlayer: { enabled: true, controls: { brand: true }, miniPlayer: false },
+        },
+      } as unknown as ResponsiveVoiceInitOptions);
+
+      const webPlayer = activateSpy.mock.calls[0]?.[0]?.webPlayer;
+      expect(webPlayer?.controls).toEqual({
+        progress: true,
+        time: true,
+        skip: true,
+        speed: true,
+        brand: { icon: true, poweredBy: true },
+      });
+      expect(webPlayer?.miniPlayer).toEqual({
+        enabled: false,
+        position: 'bottom-left',
+        animation: 'slide',
+      });
+      demo.dispose();
     });
   });
 
