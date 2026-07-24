@@ -1,5 +1,11 @@
 # @responsivevoice/core
 
+## 2.0.5
+
+### Patch Changes
+
+- Route init-time feature overrides through the website features schema so boolean shorthands are coerced before activation.
+
 ## 2.0.4
 
 ### Patch Changes
