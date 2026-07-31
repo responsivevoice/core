@@ -1,5 +1,19 @@
 # @responsivevoice/core
 
+## 2.1.0
+
+### Minor Changes
+
+- Raise the default chunk size for native voices and for voices served by the API.
+
+### Patch Changes
+
+- On Android Chrome, resume after pause no longer skips unheard content or replays the whole chunk on non-Latin scripts.
+- Updated dependencies:
+  - @responsivevoice/text@2.1.0
+  - @responsivevoice/api-client@2.0.5
+  - @responsivevoice/features@2.1.2
+
 ## 2.0.6
 
 ### Patch Changes
