@@ -32,6 +32,13 @@ vi.mock('@responsivevoice/api-client', () => ({
             lang: 'en-US',
             voiceIDs: [1, 2, 8],
           },
+          {
+            name: 'Premium US Female',
+            flag: 'us',
+            gender: 'f',
+            lang: 'en-US',
+            voiceIDs: [9],
+          },
         ],
         systemVoices: [
           { id: 1, name: 'Microsoft David', lang: 'en-US', gender: 'm', fallbackVoice: false },
@@ -58,6 +65,14 @@ vi.mock('@responsivevoice/api-client', () => ({
             gender: 'm',
             fallbackVoice: true,
             service: 'g1',
+          },
+          {
+            id: 9,
+            name: 'ResponsiveVoice Premium',
+            lang: 'en-US',
+            gender: 'f',
+            fallbackVoice: true,
+            service: 'gwn',
           },
         ],
       };
@@ -1473,20 +1488,136 @@ describe('Rate and Debug Settings', () => {
   describe('setCharacterLimit / getCharacterLimit', () => {
     it('should return default character limit', () => {
       const instance = new ResponsiveVoice({ apiKey: 'test-key' });
-      expect(instance.getCharacterLimit()).toBe(100);
+      expect(instance.getCharacterLimit()).toBe(200);
       instance.dispose();
     });
 
     it('should update character limit dynamically', () => {
       const instance = new ResponsiveVoice({ apiKey: 'test-key' });
-      instance.setCharacterLimit(200);
-      expect(instance.getCharacterLimit()).toBe(200);
+      instance.setCharacterLimit(250);
+      expect(instance.getCharacterLimit()).toBe(250);
       instance.dispose();
     });
 
     it('should respect character limit set via constructor', () => {
       const instance = new ResponsiveVoice({ apiKey: 'test-key', characterLimit: 150 });
       expect(instance.getCharacterLimit()).toBe(150);
+      instance.dispose();
+    });
+  });
+
+  describe('voice-aware chunk limit', () => {
+    let originalGetVoices: typeof window.speechSynthesis.getVoices;
+
+    beforeEach(() => {
+      originalGetVoices = window.speechSynthesis.getVoices;
+    });
+
+    afterEach(() => {
+      window.speechSynthesis.getVoices = originalGetVoices;
+    });
+
+    /** Effective limit handed to the chunker for one speak() call. */
+    async function effectiveLimit(
+      instance: ResponsiveVoice,
+      text: string,
+      voice?: string
+    ): Promise<number | undefined> {
+      const rvAny = instance as unknown as {
+        textQueue: { enqueue: (...args: unknown[]) => void };
+        engineManager: { prefetchChunks: (...args: unknown[]) => Promise<void> };
+      };
+      let captured: { _internalCharacterLimit?: number } | undefined;
+      vi.spyOn(rvAny.textQueue, 'enqueue').mockImplementation((..._args: unknown[]) => {
+        captured = _args[2] as { _internalCharacterLimit?: number };
+      });
+      vi.spyOn(rvAny.engineManager, 'prefetchChunks').mockResolvedValue();
+      instance.speak(text, voice);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return captured?._internalCharacterLimit;
+    }
+
+    it('applies the fallback floor to server-routed voices', async () => {
+      const instance = new ResponsiveVoice({ apiKey: 'test-key', forceFallback: true });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'UK English Female')).toBe(400);
+      instance.dispose();
+    });
+
+    it('pins standard engines regardless of a higher characterLimit', async () => {
+      const instance = new ResponsiveVoice({
+        apiKey: 'test-key',
+        forceFallback: true,
+        characterLimit: 2000,
+      });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'UK English Female')).toBe(400);
+      instance.dispose();
+    });
+
+    it('pins standard engines regardless of a lower characterLimit', async () => {
+      const instance = new ResponsiveVoice({
+        apiKey: 'test-key',
+        forceFallback: true,
+        characterLimit: 100,
+      });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'UK English Female')).toBe(400);
+      instance.dispose();
+    });
+
+    it('applies the floor to BYOK voices', async () => {
+      const instance = new ResponsiveVoice({
+        apiKey: 'test-key',
+        forceFallback: true,
+        characterLimit: 100,
+      });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'Premium US Female')).toBe(400);
+      instance.dispose();
+    });
+
+    it('lets BYOK voices exceed the floor', async () => {
+      const instance = new ResponsiveVoice({
+        apiKey: 'test-key',
+        forceFallback: true,
+        characterLimit: 2000,
+      });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'Premium US Female')).toBe(2000);
+      instance.dispose();
+    });
+
+    it('caps BYOK voices at the documented maximum', async () => {
+      const instance = new ResponsiveVoice({
+        apiKey: 'test-key',
+        forceFallback: true,
+        characterLimit: 99000,
+      });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'Premium US Female')).toBe(4000);
+      instance.dispose();
+    });
+
+    it('reduces the limit for CJK text on Google remote voices', async () => {
+      window.speechSynthesis.getVoices = () => [
+        createMockVoice({ name: 'Google US English', lang: 'en-US', localService: false }),
+      ];
+      const instance = new ResponsiveVoice({ apiKey: 'test-key' });
+      await instance.init();
+      expect(
+        await effectiveLimit(instance, '為加強大眾對保護水資源的認識。', 'US English Male')
+      ).toBe(80);
+      instance.dispose();
+    });
+
+    it('leaves native voices unconstrained for non-CJK text', async () => {
+      window.speechSynthesis.getVoices = () => [
+        createMockVoice({ name: 'Google US English', lang: 'en-US', localService: false }),
+      ];
+      const instance = new ResponsiveVoice({ apiKey: 'test-key' });
+      await instance.init();
+      expect(await effectiveLimit(instance, 'Hello there.', 'US English Male')).toBeUndefined();
       instance.dispose();
     });
   });

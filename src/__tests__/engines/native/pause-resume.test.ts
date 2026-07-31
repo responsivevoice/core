@@ -56,11 +56,10 @@ describe('computeRemainingText', () => {
   });
 
   it('tier 2 (time): falls back to time-estimated word boundary when no boundary fired', () => {
-    // Spoken for 4 seconds at rate=1 → ~10 words → ~50 chars elapsed; the
-    // function snaps forward to the next word boundary so we don't resume
-    // mid-word.
     const point = makePoint({
-      currentText: 'the quick brown fox jumps over the lazy dog and another fox jumps higher still',
+      currentText:
+        'the quick brown fox jumps over the lazy dog and another fox jumps higher ' +
+        'still every single morning without fail again and again and yet again today',
       lastBoundaryCharIndex: null,
       speakStartTime: 1000,
       rate: 1,
@@ -101,6 +100,102 @@ describe('computeRemainingText', () => {
       speakStartTime: null,
     });
     expect(computeRemainingText(point, 5000)).toBe('continuation slice');
+  });
+
+  // Slowest rate measured per script; resume must never consume more than heard.
+  const SLOWEST_LATIN_CHARS_PER_SEC = 16.8;
+  const SLOWEST_CJK_CHARS_PER_SEC = 4.1;
+  const SLOWEST_HANGUL_CHARS_PER_SEC = 7.9;
+  const SLOWEST_KANA_CHARS_PER_SEC = 7.2;
+
+  it('tier 2 (time): never resumes past where playback stopped (Latin)', () => {
+    const currentText =
+      'the quick brown fox jumps over the lazy dog and another fox jumps higher ' +
+      'still every single morning without fail again and again and yet again today';
+    const point = makePoint({ currentText, lastBoundaryCharIndex: null, speakStartTime: 1000 });
+
+    const remaining = computeRemainingText(point, 5000);
+    const consumed = currentText.length - remaining.length;
+
+    expect(consumed).toBeLessThanOrEqual(4 * SLOWEST_LATIN_CHARS_PER_SEC);
+    expect(consumed).toBeGreaterThan(0);
+    expect(currentText.endsWith(remaining)).toBe(true);
+    expect(currentText[currentText.length - remaining.length - 1]).toMatch(/\s/);
+  });
+
+  it('tier 2 (time): never resumes past where playback stopped (CJK)', () => {
+    const currentText =
+      '為加強大眾對保護水資源的認識，水務署特意設立向公眾開放全新的水資源教育中心。' +
+      '我們將以深入淺出的形式，透過展品、現場示範及互動遊戲，讓參觀人士了解水資源相關的資訊。';
+    const point = makePoint({ currentText, lastBoundaryCharIndex: null, speakStartTime: 1000 });
+
+    const remaining = computeRemainingText(point, 11000);
+    const consumed = currentText.length - remaining.length;
+
+    // Whitespace-free: a word-boundary snap would return the whole chunk.
+    expect(remaining).not.toBe(currentText);
+    expect(consumed).toBeLessThanOrEqual(10 * SLOWEST_CJK_CHARS_PER_SEC);
+    expect(consumed).toBeGreaterThan(0);
+    expect(currentText.endsWith(remaining)).toBe(true);
+  });
+
+  it('tier 2 (time): never resumes past where playback stopped (Hangul)', () => {
+    // Space-delimited but roughly half Latin speed.
+    const currentText =
+      '비행기가 고장 났기 때문에 오늘은 날지 않을 거라고 생각합니다. ' +
+      '연구자들이 사람들이 웹에서 긴 글을 어떻게 읽는지 조사하기 시작했을 때, ' +
+      '이해도가 글의 길이에 비례해 떨어질 것이라고 가정했습니다. ' +
+      '음성을 들으면서 글을 따라가면 내용의 이해가 깊어진다는 것이 밝혀졌습니다.';
+    const point = makePoint({ currentText, lastBoundaryCharIndex: null, speakStartTime: 1000 });
+
+    const remaining = computeRemainingText(point, 9000);
+    const consumed = currentText.length - remaining.length;
+
+    expect(consumed).toBeLessThanOrEqual(8 * SLOWEST_HANGUL_CHARS_PER_SEC);
+    expect(currentText.endsWith(remaining)).toBe(true);
+  });
+
+  it('tier 2 (time): resumes mid-chunk for kana-only Japanese', () => {
+    // No ideographs and no spaces.
+    const currentText =
+      'ひこうきがこわれているから、きょうはとばないとおもいます。' +
+      'ながいぶんしょうをよみあげるとき、おんせいごうせいエンジンはしぜんにきゅうしします。' +
+      'けんきゅうしゃたちは、ひとびとがウェブじょうでながいぶんしょうをどのようによむかをちょうさしはじめました。';
+    const point = makePoint({ currentText, lastBoundaryCharIndex: null, speakStartTime: 1000 });
+
+    const remaining = computeRemainingText(point, 9000);
+    const consumed = currentText.length - remaining.length;
+
+    expect(remaining).not.toBe(currentText);
+    expect(consumed).toBeLessThanOrEqual(8 * SLOWEST_KANA_CHARS_PER_SEC);
+    expect(consumed).toBeGreaterThan(0);
+    expect(currentText.endsWith(remaining)).toBe(true);
+  });
+
+  it('tier 2 (time): slow rates keep a margin comparable to rate 1', () => {
+    // rate=0.5 yields ~70% of full speed, not 50%.
+    const currentText =
+      'the quick brown fox jumps over the lazy dog and another fox jumps higher ' +
+      'still every single morning without fail again and again and yet again today ' +
+      'while the rest of the field looks on in silence and waits for the next run';
+    const consumedAt = (rate: number, elapsedMs: number) => {
+      const point = makePoint({
+        currentText,
+        lastBoundaryCharIndex: null,
+        speakStartTime: 1000,
+        rate,
+      });
+      return currentText.length - computeRemainingText(point, 1000 + elapsedMs).length;
+    };
+
+    const SUBLINEAR_AT_HALF_RATE = 0.7;
+    const heardFull = 6 * SLOWEST_LATIN_CHARS_PER_SEC;
+    const heardHalf = 12 * SLOWEST_LATIN_CHARS_PER_SEC * SUBLINEAR_AT_HALF_RATE;
+
+    expect(consumedAt(0.5, 12000)).toBeLessThanOrEqual(heardHalf);
+    expect(consumedAt(0.5, 12000) / heardHalf).toBeGreaterThan(
+      (consumedAt(1, 6000) / heardFull) * 0.9
+    );
   });
 });
 

@@ -99,7 +99,7 @@ await rv.init({ apiKey: 'YOUR_KEY' });
 | `apiKey`         | `string`  | —                     | Your registered website/origin identifier |
 | `defaultVoice`   | `string`  | `'UK English Female'` | Default voice name                        |
 | `forceFallback`  | `boolean` | `false`               | Force HTTP audio (skip native TTS)        |
-| `characterLimit` | `number`  | `100`                 | Text chunk character limit                |
+| `characterLimit` | `number`  | `200`                 | Text chunk character limit                |
 | `transport`      | `string`  | `'chunks'`            | Audio transport: chunks/stream/websocket  |
 
 ### Methods

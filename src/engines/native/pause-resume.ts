@@ -65,12 +65,19 @@ export interface PauseResumeStrategy {
   createBindings(deps: PauseResumeDeps): { pause(): void; resume(): void };
 }
 
-// English speech is ~150 wpm at rate=1 with ~5 chars/word; the time-estimated
-// fallback uses these as crude defaults. Off by a few words on either side is
-// fine — the strategy snaps forward to the next word boundary so we never
-// resume mid-word.
-const WORDS_PER_MS = 150 / 60_000;
-const CHARS_PER_WORD = 5;
+// Chars per second at rate=1, each below the slowest measured for its script.
+const LATIN_CHARS_PER_SEC = 14;
+const SYLLABIC_CHARS_PER_SEC = 6;
+const IDEOGRAPH_CHARS_PER_SEC = 3.4;
+
+const IDEOGRAPHIC = /[㐀-䶿一-鿿豈-﫿]/;
+const SYLLABIC = /[぀-ヿ가-힯]/;
+
+function charsPerSecFor(text: string): number {
+  if (IDEOGRAPHIC.test(text)) return IDEOGRAPH_CHARS_PER_SEC;
+  if (SYLLABIC.test(text)) return SYLLABIC_CHARS_PER_SEC;
+  return LATIN_CHARS_PER_SEC;
+}
 
 /**
  * Three-tier resume position computation:
@@ -78,9 +85,9 @@ const CHARS_PER_WORD = 5;
  * 1. **Boundary-anchored** — if `onboundary` fired, slice from there. Most
  *    accurate (word-grain), but requires a voice/browser combo that emits
  *    boundaries.
- * 2. **Time-estimated** — elapsed wall-clock since `onstart`, mapped through
- *    a wpm/char-per-word constant, snapped forward to the next word boundary.
- *    Works regardless of boundary support; sacrifices accuracy.
+ * 2. **Time-estimated** — elapsed wall-clock since `onstart`, mapped through a
+ *    per-script rate and snapped back to the word start. Never lands past the
+ *    stop point.
  * 3. **Chunk-start** — replay the entire `currentText`. Safe last resort.
  *
  * @internal
@@ -97,9 +104,10 @@ export function computeRemainingText(point: ResumePoint, now: number): string {
 
   if (speakStartTime !== null) {
     const elapsedMs = now - speakStartTime;
-    const charsElapsed = Math.floor(elapsedMs * WORDS_PER_MS * CHARS_PER_WORD * rate);
+    const charsPerSec = charsPerSecFor(currentText);
+    const charsElapsed = Math.floor((elapsedMs / 1000) * charsPerSec * effectiveRate(rate));
     if (charsElapsed > 0 && charsElapsed < currentText.length) {
-      const sliceFrom = snapForwardToWordBoundary(currentText, charsElapsed);
+      const sliceFrom = snapBackToWordStart(currentText, charsElapsed);
       if (sliceFrom < currentText.length) {
         return currentText.slice(sliceFrom);
       }
@@ -109,10 +117,16 @@ export function computeRemainingText(point: ResumePoint, now: number): string {
   return currentText;
 }
 
-function snapForwardToWordBoundary(text: string, from: number): number {
-  let i = from;
-  while (i < text.length && !/\s/.test(text[i])) i++;
-  while (i < text.length && /\s/.test(text[i])) i++;
+/** Rate response is sub-linear below 1, linear at or above it. */
+function effectiveRate(rate: number): number {
+  return rate < 1 ? Math.sqrt(rate) : rate;
+}
+
+/** Snaps to the word start, never past `from`; returns `from` when the script has no word delimiters. */
+function snapBackToWordStart(text: string, from: number): number {
+  if (!/\s/.test(text.slice(0, from))) return from;
+  let i = Math.min(from, text.length);
+  while (i > 0 && !/\s/.test(text[i - 1])) i--;
   return i;
 }
 

@@ -45,7 +45,13 @@ import {
 } from './permissions';
 import { detectPlatform, extractPlatformVersionInfo, type PlatformInfo } from './platform';
 import { computeBrowserVoiceHash, reportVoices } from './reporting';
-import { hasCJKContent, TextQueue, type TextReplacementRule, TextReplacements } from './text';
+import {
+  DEFAULT_CHARACTER_LIMIT,
+  hasCJKContent,
+  TextQueue,
+  type TextReplacementRule,
+  TextReplacements,
+} from './text';
 import { debugLog } from './utils';
 import {
   extractVerifyToken,
@@ -58,6 +64,11 @@ import { showVerificationPopup } from './verification/verification-popup';
 /** Poll cadence + ceiling for awaiting verification to take effect. */
 const VERIFY_POLL_INTERVAL_MS = 1500;
 const VERIFY_WAIT_MAX_MS = 15000;
+const STANDARD_FALLBACK_LIMIT = 400;
+const BYOK_MIN_LIMIT = 400;
+const BYOK_MAX_LIMIT = 4000;
+const BYOK_SERVICES: ReadonlySet<string> = new Set(['gwn', 'msv', 'oai']);
+const CJK_CHARACTER_LIMIT = 80;
 
 import {
   isGoogleRemoteVoice,
@@ -368,7 +379,7 @@ export class ResponsiveVoiceCore {
 
     this.defaultVoice = options.defaultVoice ?? DEFAULT_VOICE;
     this.defaultParams = { ...DEFAULT_SPEECH_PARAMS, ...options.defaultParams };
-    this.characterLimit = options.characterLimit ?? 100;
+    this.characterLimit = options.characterLimit ?? DEFAULT_CHARACTER_LIMIT;
     this.enableVoiceReporting = options.enableVoiceReporting ?? true;
     this.transport = options.transport ?? 'chunks';
     this.autoConnect = options.autoConnect ?? false;
@@ -1255,13 +1266,16 @@ export class ResponsiveVoiceCore {
     resolved: ResolvedVoice | null,
     processedText: string
   ): number | undefined {
-    if (resolved?.fallbackVoice) return 200;
+    if (resolved?.fallbackVoice) {
+      if (!BYOK_SERVICES.has(resolved.fallbackVoice.service)) return STANDARD_FALLBACK_LIMIT;
+      return Math.min(BYOK_MAX_LIMIT, Math.max(BYOK_MIN_LIMIT, this.characterLimit));
+    }
     if (
       resolved?.systemVoice &&
       isGoogleRemoteVoice(resolved.systemVoice) &&
       hasCJKContent(processedText)
     ) {
-      return 40;
+      return CJK_CHARACTER_LIMIT;
     }
     return undefined;
   }

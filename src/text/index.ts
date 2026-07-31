@@ -6,7 +6,7 @@
  */
 
 // Text chunking - re-exported from @responsivevoice/text
-export { hasCJKContent } from '@responsivevoice/text';
+export { DEFAULT_CHARACTER_LIMIT, hasCJKContent } from '@responsivevoice/text';
 
 // Text queue management
 export { TextQueue } from './queue';
