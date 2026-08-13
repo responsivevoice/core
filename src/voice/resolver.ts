@@ -318,6 +318,24 @@ export class VoiceResolver {
   }
 
   resolve(voiceName: string): ResolvedVoice | null {
+    const resolved = this.resolveVoice(voiceName);
+
+    debugLog('VoiceResolver.resolve()', {
+      requested: voiceName,
+      resolved: resolved?.name ?? null,
+      lang: resolved?.lang ?? null,
+      matchStrategy: resolved?.matchStrategy ?? null,
+      route: resolved ? (resolved.fallbackVoice ? 'fallback (HTTP)' : 'native') : 'unresolved',
+      fallbackVoiceName: resolved?.fallbackVoice?.voiceName ?? null,
+      systemVoice: resolved?.systemVoice?.name ?? null,
+      browserVoicesLoaded: this.browserVoices.length,
+      forceFallback: this.config.forceFallback === true,
+    });
+
+    return resolved;
+  }
+
+  private resolveVoice(voiceName: string): ResolvedVoice | null {
     const responsiveVoice = this.responsiveVoices.get(voiceName);
     if (!responsiveVoice) return null;
 

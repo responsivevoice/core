@@ -27,7 +27,7 @@ describe('PermissionPopup', () => {
     if (styleEl) {
       styleEl.remove();
     }
-    const notificationEl = document.querySelector('.rvNotification');
+    const notificationEl = document.querySelector('.rvListenPrompt');
     if (notificationEl) {
       notificationEl.remove();
     }
@@ -75,13 +75,16 @@ describe('PermissionPopup', () => {
 
     it('should return true when popup is disabled', () => {
       popup.disablePopup = true;
-      const result = popup.checkSpeechAllowed({}, { ...basePlatformInfo, isIOS: true });
+      const result = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, isIOS: true }
+      );
       expect(result).toBe(true);
     });
 
     it('should return false when user has denied', () => {
       popup.speechAllowedByUser = false;
-      const result = popup.checkSpeechAllowed({}, basePlatformInfo);
+      const result = popup.checkSpeechAllowed({ gestureGraceMs: 0 }, basePlatformInfo);
       expect(result).toBe(false);
     });
 
@@ -94,20 +97,26 @@ describe('PermissionPopup', () => {
     });
 
     it('should show popup on iOS without click event', () => {
-      const result = popup.checkSpeechAllowed({}, { ...basePlatformInfo, isIOS: true });
+      const result = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, isIOS: true }
+      );
       expect(result).toBe(false);
       expect(popup.isShowing()).toBe(true);
     });
 
     it('should show popup on Android without click event', () => {
-      const result = popup.checkSpeechAllowed({}, { ...basePlatformInfo, isAndroid: true });
+      const result = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, isAndroid: true }
+      );
       expect(result).toBe(false);
       expect(popup.isShowing()).toBe(true);
     });
 
     it('should show popup on Safari with fallback mode', () => {
       const result = popup.checkSpeechAllowed(
-        {},
+        { gestureGraceMs: 0 },
         { ...basePlatformInfo, isSafari: true, isFallbackMode: true }
       );
       expect(result).toBe(false);
@@ -116,7 +125,7 @@ describe('PermissionPopup', () => {
 
     it('should show popup on Safari with forced fallback', () => {
       const result = popup.checkSpeechAllowed(
-        {},
+        { gestureGraceMs: 0 },
         { ...basePlatformInfo, isSafari: true, isForcedFallback: true }
       );
       expect(result).toBe(false);
@@ -125,7 +134,7 @@ describe('PermissionPopup', () => {
 
     it('should show popup when allowPopupEverywhere is true', () => {
       popup.allowPopupEverywhere = true;
-      const result = popup.checkSpeechAllowed({}, basePlatformInfo);
+      const result = popup.checkSpeechAllowed({ gestureGraceMs: 0 }, basePlatformInfo);
       expect(result).toBe(false);
       expect(popup.isShowing()).toBe(true);
     });
@@ -141,18 +150,21 @@ describe('PermissionPopup', () => {
 
     it('should limit popup appearances to 2', () => {
       // First appearance
-      popup.checkSpeechAllowed({}, { ...basePlatformInfo, isIOS: true });
+      popup.checkSpeechAllowed({ gestureGraceMs: 0 }, { ...basePlatformInfo, isIOS: true });
       expect(popup.isShowing()).toBe(true);
       popup.hidePopup();
 
       // Second appearance
-      popup.checkSpeechAllowed({}, { ...basePlatformInfo, isIOS: true });
+      popup.checkSpeechAllowed({ gestureGraceMs: 0 }, { ...basePlatformInfo, isIOS: true });
       expect(popup.isShowing()).toBe(true);
       popup.hidePopup();
 
       // Third attempt - should not show
       const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
-      const result = popup.checkSpeechAllowed({}, { ...basePlatformInfo, isIOS: true });
+      const result = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, isIOS: true }
+      );
       expect(result).toBe(false);
       expect(popup.isShowing()).toBe(false);
       expect(consoleLog).toHaveBeenCalledWith('ResponsiveVoice: Speech not allowed by user');
@@ -161,18 +173,234 @@ describe('PermissionPopup', () => {
 
     it('should show popup when speechSynthesisNotAllowedError is true', () => {
       const result = popup.checkSpeechAllowed(
-        {},
+        { gestureGraceMs: 0 },
         { ...basePlatformInfo, speechSynthesisNotAllowedError: true }
+      );
+      expect(result).toBe(false);
+      expect(popup.isShowing()).toBe(true);
+    });
+
+    it('should allow the replay after the prompt is accepted, despite the sticky error flag', () => {
+      // The observed-block flag stays true until speech succeeds, so an explicit
+      // allow must open the gate or the replay re-blocks forever.
+      popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, speechSynthesisNotAllowedError: true }
+      );
+      popup.handleResponse(true);
+
+      const replayAllowed = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, clickEventDetected: true, speechSynthesisNotAllowedError: true }
+      );
+
+      expect(replayAllowed).toBe(true);
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should allow a speak carried by a live gesture, despite the sticky error flag', () => {
+      // Clicking any page control that speaks is itself the permission grant;
+      // the prompt must not intercept it.
+      popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, speechSynthesisNotAllowedError: true }
+      );
+      expect(popup.isShowing()).toBe(true);
+
+      const allowed = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        {
+          ...basePlatformInfo,
+          clickEventDetected: true,
+          speechSynthesisNotAllowedError: true,
+          transientActivation: true,
+        }
+      );
+
+      expect(allowed).toBe(true);
+    });
+
+    it('should show popup on an observed block even when a click was detected', () => {
+      const result = popup.checkSpeechAllowed(
+        { gestureGraceMs: 0 },
+        { ...basePlatformInfo, clickEventDetected: true, speechSynthesisNotAllowedError: true }
       );
       expect(result).toBe(false);
       expect(popup.isShowing()).toBe(true);
     });
   });
 
+  describe('gesture grace window', () => {
+    const iosPlatformInfo = {
+      isIOS: true,
+      isAndroid: false,
+      isSafari: false,
+      isFallbackMode: false,
+      isForcedFallback: false,
+      clickEventDetected: false,
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should not show the prompt immediately', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should show the prompt once the window closes', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+      expect(popup.isShowing()).toBe(true);
+    });
+
+    it('should honour a custom grace duration', () => {
+      popup.checkSpeechAllowed({ gestureGraceMs: 400 }, iosPlatformInfo);
+      vi.advanceTimersByTime(399);
+      expect(popup.isShowing()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(popup.isShowing()).toBe(true);
+    });
+
+    it('should never show the prompt when a gesture arrives first', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      document.dispatchEvent(new Event('click'));
+      vi.advanceTimersByTime(5000);
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should retry speech when a gesture arrives first', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      document.dispatchEvent(new Event('click'));
+      expect(mockOnResponse).toHaveBeenCalledWith(true);
+      expect(popup.speechAllowedByUser).toBe(true);
+    });
+
+    it('should replay on a page gesture while the prompt is visible', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+      expect(popup.isShowing()).toBe(true);
+
+      document.dispatchEvent(new Event('click'));
+      vi.advanceTimersByTime(0);
+
+      expect(mockOnResponse).toHaveBeenCalledWith(true);
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should defer the retry so page handlers run before the replay decision', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+
+      document.dispatchEvent(new Event('click'));
+      // Same tick: nothing yet. A page handler that speaks gets to clear the
+      // queue before the retry fires.
+      expect(mockOnResponse).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(0);
+      expect(mockOnResponse).toHaveBeenCalledTimes(1);
+    });
+
+    it('should retry exactly once when the prompt itself is clicked', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+
+      document.querySelector<HTMLElement>('.rvListenPrompt')?.click();
+      vi.advanceTimersByTime(0);
+
+      expect(mockOnResponse).toHaveBeenCalledTimes(1);
+      expect(mockOnResponse).toHaveBeenCalledWith(true);
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should not start a second window while one is pending', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+      expect(document.querySelectorAll('.rvListenPrompt').length).toBe(1);
+    });
+
+    it('should not count an appearance that a gesture pre-empted', () => {
+      // Three cycles, each cancelled by a gesture before the prompt rendered.
+      // None is an appearance, so the budget must be untouched.
+      for (let i = 0; i < 3; i++) {
+        popup.checkSpeechAllowed({}, iosPlatformInfo);
+        document.dispatchEvent(new Event('click'));
+        popup.speechAllowedByUser = null;
+      }
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+      expect(popup.isShowing()).toBe(true);
+    });
+
+    it('should not count an appearance for an error path that re-enters the gate', () => {
+      // An observed block re-enters checkSpeechAllowed while a window is already
+      // pending; that must not consume the budget either.
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      popup.checkSpeechAllowed({}, { ...iosPlatformInfo, speechSynthesisNotAllowedError: true });
+      vi.advanceTimersByTime(1500);
+      expect(popup.isShowing()).toBe(true);
+    });
+
+    it('should still cap prompts the user actually saw', () => {
+      const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      for (let i = 0; i < 2; i++) {
+        popup.checkSpeechAllowed({}, iosPlatformInfo);
+        vi.advanceTimersByTime(1500);
+        expect(popup.isShowing()).toBe(true);
+        popup.hidePopup();
+      }
+
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+
+      expect(popup.isShowing()).toBe(false);
+      expect(consoleLog).toHaveBeenCalledWith('ResponsiveVoice: Speech not allowed by user');
+      consoleLog.mockRestore();
+    });
+
+    it('should dismiss a visible prompt when speech starts by another route', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      vi.advanceTimersByTime(1500);
+      expect(popup.isShowing()).toBe(true);
+
+      popup.onSpeechStarted();
+
+      expect(popup.isShowing()).toBe(false);
+      expect(popup.speechAllowedByUser).toBe(true);
+    });
+
+    it('should abandon a pending grace window when speech starts', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      popup.onSpeechStarted();
+      vi.advanceTimersByTime(5000);
+
+      expect(popup.isShowing()).toBe(false);
+    });
+
+    it('should do nothing when no prompt or window is outstanding', () => {
+      popup.onSpeechStarted();
+      expect(popup.speechAllowedByUser).toBeNull();
+    });
+
+    it('should stop listening for gestures once hidden', () => {
+      popup.checkSpeechAllowed({}, iosPlatformInfo);
+      popup.hidePopup();
+      document.dispatchEvent(new Event('click'));
+      expect(mockOnResponse).not.toHaveBeenCalled();
+    });
+  });
+
   describe('showPopup', () => {
     it('should create popup element in DOM', () => {
       popup.showPopup();
-      const el = document.querySelector('.rvNotification');
+      const el = document.querySelector('.rvListenPrompt');
       expect(el).not.toBeNull();
     });
 
@@ -182,36 +410,47 @@ describe('PermissionPopup', () => {
       expect(styleEl).not.toBeNull();
     });
 
-    it('should display hostname by default', () => {
+    it('should show the default label', () => {
       popup.showPopup();
-      const el = document.querySelector('.rvNotification');
-      expect(el?.textContent).toContain('localhost');
+      const el = document.querySelector('.rvListenPromptText');
+      expect(el?.textContent).toBe('Tap to Listen');
     });
 
-    it('should use urlOverride when provided', () => {
+    it('should use label when provided', () => {
+      popup.showPopup({ label: 'Escuchar' });
+      const el = document.querySelector('.rvListenPromptText');
+      expect(el?.textContent).toBe('Escuchar');
+    });
+
+    it('should fall back to the deprecated allowLabel', () => {
+      popup.showPopup({ allowLabel: 'PLAY' });
+      const el = document.querySelector('.rvListenPromptText');
+      expect(el?.textContent).toBe('PLAY');
+    });
+
+    it('should ignore urlOverride, which has no slot in the prompt', () => {
       popup.showPopup({ urlOverride: 'My App' });
-      const el = document.querySelector('.rvNotification');
-      expect(el?.textContent).toContain('My App');
+      const el = document.querySelector('.rvListenPrompt');
+      expect(el?.textContent).not.toContain('My App');
     });
 
-    it('should use textOverride when provided', () => {
+    it('should ignore textOverride, which has no slot in the prompt', () => {
       popup.showPopup({ textOverride: 'needs your permission' });
-      const el = document.querySelector('.rvNotification');
-      expect(el?.textContent).toContain('needs your permission');
+      const el = document.querySelector('.rvListenPrompt');
+      expect(el?.textContent).not.toContain('needs your permission');
     });
 
-    it('should have allow and deny buttons', () => {
+    it('should render a single affirmative control with no deny', () => {
       popup.showPopup();
-      const allowBtn = document.querySelector('.rvButtonAllow');
-      const denyBtn = document.querySelector('.rvButtonDeny');
-      expect(allowBtn?.textContent).toBe('ALLOW');
-      expect(denyBtn?.textContent).toBe('DENY');
+      const el = document.querySelector<HTMLButtonElement>('.rvListenPrompt');
+      expect(el?.tagName).toBe('BUTTON');
+      expect(document.querySelector('.rvButtonDeny')).toBeNull();
     });
 
     it('should not create duplicate popups', () => {
       popup.showPopup();
       popup.showPopup();
-      const els = document.querySelectorAll('.rvNotification');
+      const els = document.querySelectorAll('.rvListenPrompt');
       expect(els.length).toBe(1);
     });
   });
@@ -254,15 +493,90 @@ describe('PermissionPopup', () => {
   });
 
   describe('hidePopup', () => {
-    it('should remove popup from DOM', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should remove the popup once its fade completes', () => {
       popup.showPopup();
-      expect(document.querySelector('.rvNotification')).not.toBeNull();
+      expect(document.querySelector('.rvListenPrompt')).not.toBeNull();
+
       popup.hidePopup();
-      expect(document.querySelector('.rvNotification')).toBeNull();
+      expect(popup.isShowing()).toBe(false);
+      // Still in the DOM while the opacity transition runs.
+      expect(document.querySelector('.rvListenPrompt')).not.toBeNull();
+
+      vi.advanceTimersByTime(200);
+      expect(document.querySelector('.rvListenPrompt')).toBeNull();
     });
 
     it('should handle being called when no popup showing', () => {
       expect(() => popup.hidePopup()).not.toThrow();
+    });
+  });
+
+  describe('collapse', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const promptEl = () => document.querySelector<HTMLElement>('.rvListenPrompt');
+
+    it('should collapse to icon-only after the default delay', () => {
+      popup.showPopup();
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(false);
+
+      vi.advanceTimersByTime(7000);
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(true);
+    });
+
+    it('should honour a custom collapse delay', () => {
+      popup.showPopup({ collapseAfterMs: 1000 });
+      vi.advanceTimersByTime(999);
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(true);
+    });
+
+    it('should never collapse when disabled with null', () => {
+      popup.showPopup({ collapseAfterMs: null });
+      vi.advanceTimersByTime(60000);
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(false);
+    });
+
+    it('should fade out as the icon, not flash the full label (review #4)', () => {
+      popup.showPopup();
+      vi.advanceTimersByTime(7000);
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(true);
+
+      popup.hidePopup();
+
+      // During the fade the element keeps is-collapsed; un-collapsing here
+      // would snap the label back at full opacity since display cannot fade.
+      const fading = promptEl();
+      expect(fading?.classList.contains('is-collapsed')).toBe(true);
+      expect(fading?.classList.contains('is-visible')).toBe(false);
+
+      vi.advanceTimersByTime(200);
+      expect(promptEl()).toBeNull();
+    });
+
+    it('should show the next prompt full-size, not pre-collapsed', () => {
+      popup.showPopup();
+      vi.advanceTimersByTime(7000);
+      popup.hidePopup();
+      vi.advanceTimersByTime(200);
+
+      popup.showPopup();
+      expect(promptEl()?.classList.contains('is-collapsed')).toBe(false);
     });
   });
 
@@ -298,23 +612,23 @@ describe('PermissionPopup', () => {
   });
 
   describe('button click behavior', () => {
-    it('should call handleResponse(true) when allow is clicked', () => {
+    it('should call handleResponse(true) when the prompt is clicked', () => {
       popup.showPopup();
-      const allowBtn = document.querySelector('.rvButtonAllow') as HTMLElement;
-      allowBtn.click();
+      const promptBtn = document.querySelector('.rvListenPrompt') as HTMLElement;
+      promptBtn.click();
 
       expect(popup.speechAllowedByUser).toBe(true);
       expect(mockOnResponse).toHaveBeenCalledWith(true);
       expect(mockOnClickEvent).toHaveBeenCalled();
     });
 
-    it('should call handleResponse(false) when deny is clicked', () => {
+    it('should still support a programmatic deny', () => {
       popup.showPopup();
-      const denyBtn = document.querySelector('.rvButtonDeny') as HTMLElement;
-      denyBtn.click();
+      popup.handleResponse(false);
 
       expect(popup.speechAllowedByUser).toBe(false);
       expect(mockOnResponse).toHaveBeenCalledWith(false);
+      expect(mockOnClickEvent).not.toHaveBeenCalled();
     });
   });
 
@@ -331,58 +645,69 @@ describe('PermissionPopup', () => {
   });
 
   describe('customization', () => {
-    it('should use custom button labels', () => {
-      popup.showPopup({ allowLabel: 'Yes', denyLabel: 'No' });
-      const allowBtn = document.querySelector('.rvButtonAllow');
-      const denyBtn = document.querySelector('.rvButtonDeny');
-      expect(allowBtn?.textContent).toBe('Yes');
-      expect(denyBtn?.textContent).toBe('No');
+    it('should use the label option', () => {
+      popup.showPopup({ label: 'Yes' });
+      expect(document.querySelector('.rvListenPromptText')?.textContent).toBe('Yes');
     });
 
     it('should use defaultOptions as base', () => {
-      popup.defaultOptions = { allowLabel: 'OK', denyLabel: 'Cancel' };
+      popup.defaultOptions = { label: 'OK' };
       popup.showPopup();
-      const allowBtn = document.querySelector('.rvButtonAllow');
-      const denyBtn = document.querySelector('.rvButtonDeny');
-      expect(allowBtn?.textContent).toBe('OK');
-      expect(denyBtn?.textContent).toBe('Cancel');
+      expect(document.querySelector('.rvListenPromptText')?.textContent).toBe('OK');
     });
 
     it('should let per-call options override defaultOptions', () => {
-      popup.defaultOptions = { allowLabel: 'OK' };
-      popup.showPopup({ allowLabel: 'Sure' });
-      const allowBtn = document.querySelector('.rvButtonAllow');
-      expect(allowBtn?.textContent).toBe('Sure');
+      popup.defaultOptions = { label: 'OK' };
+      popup.showPopup({ label: 'Sure' });
+      expect(document.querySelector('.rvListenPromptText')?.textContent).toBe('Sure');
     });
 
     it('should append to custom container', () => {
       const container = document.createElement('div');
       document.body.appendChild(container);
       popup.showPopup({ appendTo: container });
-      expect(container.querySelector('.rvNotification')).not.toBeNull();
+      expect(container.querySelector('.rvListenPrompt')).not.toBeNull();
       expect(document.body.children[document.body.children.length - 1]).toBe(container);
       container.remove();
     });
 
     it('should use custom class prefix', () => {
       popup.showPopup({ classPrefix: 'myapp' });
-      expect(document.querySelector('.myappNotification')).not.toBeNull();
-      expect(document.querySelector('.myappButtonAllow')).not.toBeNull();
-      expect(document.querySelector('.myappButtonDeny')).not.toBeNull();
-      expect(document.querySelector('.myappTextRow')).not.toBeNull();
-      expect(document.querySelector('.myappButtonRow')).not.toBeNull();
+      expect(document.querySelector('.myappListenPrompt')).not.toBeNull();
+      expect(document.querySelector('.myappListenPromptText')).not.toBeNull();
+      expect(document.querySelector('.myappListenPromptIcon')).not.toBeNull();
       // Should inject prefixed styles
       const styleEl = document.getElementById('myapp-permission-popup-styles');
       expect(styleEl).not.toBeNull();
-      expect(styleEl?.textContent).toContain('.myappNotification');
+      expect(styleEl?.textContent).toContain('.myappListenPrompt');
       styleEl?.remove();
     });
 
     it('should support top position', () => {
       popup.showPopup({ position: 'top' });
-      const styleEl = document.getElementById(POPUP_STYLE_ID);
-      expect(styleEl?.textContent).toContain('top: 0;');
-      expect(styleEl?.textContent).not.toContain('bottom: 0;');
+      const el = document.querySelector('.rvListenPrompt');
+      expect(el?.getAttribute('data-rv-listen-edge')).toBe('top');
+    });
+
+    it('should anchor bottom by default', () => {
+      popup.showPopup();
+      const el = document.querySelector('.rvListenPrompt');
+      expect(el?.getAttribute('data-rv-listen-edge')).toBe('bottom');
+    });
+
+    it('should apply offsets as custom properties, not baked into the sheet', () => {
+      popup.showPopup({ offset: 80, mobileOffset: 30 });
+      const el = document.querySelector<HTMLElement>('.rvListenPrompt');
+      expect(el?.style.getPropertyValue('--rv-listen-offset')).toBe('80px');
+      expect(el?.style.getPropertyValue('--rv-listen-offset-mobile')).toBe('30px');
+    });
+
+    it('should honour a changed offset on a later show (review note n4)', () => {
+      popup.showPopup({ offset: 20 });
+      popup.hidePopup();
+      popup.showPopup({ offset: 80 });
+      const el = document.querySelector<HTMLElement>('.rvListenPrompt');
+      expect(el?.style.getPropertyValue('--rv-listen-offset')).toBe('80px');
     });
 
     it('should use custom renderer', () => {

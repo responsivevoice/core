@@ -7,6 +7,8 @@
  */
 
 import { EventEmitter } from '../events';
+import { getPlatformInfo } from '../platform';
+import { debugLog } from '../utils';
 import { FallbackEngine, type FallbackEngineConfig } from './fallback-engine';
 import { NativeEngine, type NativeEngineConfig } from './native-engine';
 import type {
@@ -27,6 +29,11 @@ import type {
  * engine-selection toggles and per-engine config sub-objects.
  */
 export interface EngineManagerConfig extends EngineConfig {
+  /**
+   * Whether audio autoplay is currently permitted (e.g. via Media Engagement).
+   * Autoplay standing exempts unactivated native speech from pre-flight refusal.
+   */
+  isAudioAutoplayAllowed?: () => boolean;
   /** Force use of fallback engine even when native is available */
   forceFallback?: boolean;
   /** Native engine configuration */
@@ -50,6 +57,29 @@ const SERVICE_FALLBACK_AUDIO = 1;
 export class EngineManager {
   private readonly nativeEngine: NativeEngine;
   private readonly fallbackEngine: FallbackEngine;
+
+  /** Autoplay-standing supplier; exempts unactivated native speech when true */
+  private readonly isAudioAutoplayAllowed?: () => boolean;
+
+  /** Suppresses native error forwarding while a fallback retry is in flight */
+  private retryingOnFallback = false;
+
+  /** Set once native speech has failed; keeps later utterances off it */
+  private nativeFailed = false;
+
+  /**
+   * Route away from the native engine without waiting for it to fail.
+   *
+   * Used when a probe has already established the browser accepts utterances
+   * and never starts them; routing early skips the stuck timeout on the first
+   * utterance.
+   */
+  markNativeUnusable(): void {
+    this.nativeFailed = true;
+    if (this.activeEngine.type === 'native' && this.fallbackEngine.canSynthesize()) {
+      this.switchEngine('fallback');
+    }
+  }
   private readonly eventEmitter: EventEmitter;
   private activeEngine: ISpeechEngine;
   private forceFallback: boolean;
@@ -80,6 +110,7 @@ export class EngineManager {
    */
   constructor(config: EngineManagerConfig = {}) {
     this.forceFallback = config.forceFallback ?? false;
+    this.isAudioAutoplayAllowed = config.isAudioAutoplayAllowed;
     this.eventEmitter = config.eventEmitter ?? new EventEmitter();
 
     // Create engines
@@ -106,7 +137,12 @@ export class EngineManager {
     const forwardEvents = (engine: ISpeechEngine) => {
       engine.onStart = (utterance) => this.onStart?.(utterance);
       engine.onEnd = (utterance) => this.onEnd?.(utterance);
-      engine.onError = (error, utterance) => this.onError?.(error, utterance);
+      engine.onError = (error, utterance) => {
+        // Swallowed while a fallback retry is in flight; the retry's own outcome
+        // is what consumers should see.
+        if (engine === this.nativeEngine && this.retryingOnFallback) return;
+        this.onError?.(error, utterance);
+      };
       engine.onPause = (utterance) => this.onPause?.(utterance);
       engine.onResume = (utterance) => this.onResume?.(utterance);
       // Boundary events (only supported by native engine)
@@ -230,6 +266,10 @@ export class EngineManager {
       return { engine: 'fallback', reason: 'Force fallback mode enabled' };
     }
 
+    if (this.nativeFailed && this.fallbackEngine.canSynthesize()) {
+      return { engine: 'fallback', reason: 'Native engine failed earlier' };
+    }
+
     return this.selectMatchingEngine(voice) ?? this.selectDefaultEngine();
   }
 
@@ -271,12 +311,76 @@ export class EngineManager {
     // Select engine if voice info provided
     if (voice) {
       const selection = this.selectEngine(voice);
+      debugLog('EngineManager.selectEngine()', {
+        voice: voice.name,
+        engine: selection.engine,
+        reason: selection.reason,
+        switchedFrom: selection.engine !== this.activeEngine.type ? this.activeEngine.type : null,
+        hasNativeVoice: voice.hasNativeVoice,
+        hasFallbackVoice: voice.hasFallbackVoice,
+        nativeFailed: this.nativeFailed,
+      });
       if (selection.engine !== this.activeEngine.type) {
         this.switchEngine(selection.engine);
       }
     }
 
-    return this.activeEngine.speak(utterance);
+    // Chromium rejects every unactivated speak() since Chrome 71, and on some
+    // variants (observed: Vivaldi) that rejection wedges the speech queue for
+    // the page's lifetime. Refusing up front keeps the poisoning utterance out
+    // of the queue.
+    if (this.activeEngine.type === 'native' && this.nativeSpeakRequiresActivation()) {
+      return this.speakWithoutActivation(utterance);
+    }
+
+    // No credentials means the server engine cannot help; letting native fail
+    // on its own keeps the accurate diagnosis instead of an API-key error.
+    if (this.activeEngine.type !== 'native' || !this.fallbackEngine.canSynthesize()) {
+      return this.activeEngine.speak(utterance);
+    }
+
+    this.retryingOnFallback = true;
+    try {
+      return await this.nativeEngine.speak(utterance);
+    } catch {
+      // Native accepted the utterance but produced nothing; the server engine
+      // is unaffected by whatever went wrong there.
+      this.nativeFailed = true;
+      this.switchEngine('fallback');
+      return await this.fallbackEngine.speak(utterance);
+    } finally {
+      this.retryingOnFallback = false;
+    }
+  }
+
+  /** Route around a native engine that is certain to reject for lack of a gesture. */
+  private async speakWithoutActivation(utterance: Utterance): Promise<void> {
+    debugLog('EngineManager: native speak refused pre-flight (no user activation)');
+    if (!this.fallbackEngine.canSynthesize()) {
+      throw new Error('Speech synthesis error: not-allowed (no user activation)');
+    }
+    this.switchEngine('fallback');
+    try {
+      return await this.fallbackEngine.speak(utterance);
+    } catch (fallbackError) {
+      // Keep the not-allowed marker so recovery still arms when the server
+      // engine is autoplay-blocked too.
+      const detail = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      throw new Error(`${detail}; native pre-flight: not-allowed (no user activation)`);
+    }
+  }
+
+  /**
+   * Chromium without user activation refuses native speech. An origin with
+   * autoplay standing (high Media Engagement) is exempt.
+   */
+  private nativeSpeakRequiresActivation(): boolean {
+    return (
+      getPlatformInfo().isChrome &&
+      typeof navigator !== 'undefined' &&
+      navigator.userActivation?.hasBeenActive === false &&
+      this.isAudioAutoplayAllowed?.() !== true
+    );
   }
 
   /**

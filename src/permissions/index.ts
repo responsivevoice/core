@@ -6,6 +6,13 @@
  */
 
 export {
+  type AudioCapability,
+  type PlaybackCapabilities,
+  probePlaybackCapabilities,
+  type SpeechCapability,
+} from './capability-probe';
+export { armGestureOnce, hasTransientActivation } from './gesture';
+export {
   needsiOSUnlock,
   supportsSpeechSynthesis,
   unlockiOSAudio,

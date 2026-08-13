@@ -384,6 +384,108 @@ describe('ResponsiveVoice', () => {
   });
 });
 
+describe('setPermissionPopupOptions', () => {
+  let rv: ResponsiveVoice;
+
+  beforeEach(() => {
+    resetPlatformInfo();
+    resetResponsiveVoice();
+    rv = new ResponsiveVoice({ apiKey: 'test-key' });
+  });
+
+  afterEach(() => {
+    rv?.dispose();
+    resetResponsiveVoice();
+    document.querySelector('.rvListenPrompt')?.remove();
+    vi.clearAllMocks();
+  });
+
+  it('should apply stored defaults to later prompts', () => {
+    rv.setPermissionPopupOptions({ label: 'Escuchar' });
+    rv.showPermissionPopup();
+    expect(document.querySelector('.rvListenPromptText')?.textContent).toBe('Escuchar');
+  });
+
+  it('should merge across calls instead of replacing', () => {
+    rv.setPermissionPopupOptions({ label: 'Escuchar' });
+    rv.setPermissionPopupOptions({ position: 'top' });
+    rv.showPermissionPopup();
+    const el = document.querySelector('.rvListenPrompt');
+    expect(document.querySelector('.rvListenPromptText')?.textContent).toBe('Escuchar');
+    expect(el?.getAttribute('data-rv-listen-edge')).toBe('top');
+  });
+});
+
+describe('speech queue policy', () => {
+  let rv: ResponsiveVoice;
+
+  const stubActivation = (isActive: boolean) => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      userActivation: { isActive, hasBeenActive: isActive },
+    });
+  };
+
+  const queuedText = () =>
+    // biome-ignore lint/suspicious/noExplicitAny: accessing protected property for testing
+    (rv as any).permissionPopup.scheduledSpeak?.text ?? null;
+
+  beforeEach(async () => {
+    resetPlatformInfo();
+    resetResponsiveVoice();
+    rv = new ResponsiveVoice({ apiKey: 'test-key' });
+    await rv.init();
+    rv.allowPermissionPopupEverywhere = true;
+    // jsdom's audio.play() resolves, which the probe reads as autoplay
+    // standing; pin the blocked state these scenarios are about.
+    // biome-ignore lint/suspicious/noExplicitAny: accessing private property for testing
+    (rv as any)._capabilities = { speech: 'blocked', audio: 'blocked' };
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    rv?.dispose();
+    resetResponsiveVoice();
+    vi.clearAllMocks();
+  });
+
+  it('should keep the first queued speak against later incidental ones', () => {
+    rv.speak('welcome message');
+    // Hover-class speech carries no activation and must not displace it.
+    rv.speak('link one');
+    rv.speak('link two');
+
+    expect(queuedText()).toBe('welcome message');
+  });
+
+  it('should let a gesture-carried blocked speak displace the queue', () => {
+    rv.speak('welcome message');
+    rv.allowSpeechClicked(false);
+    stubActivation(true);
+    rv.speak('deliberate speak');
+
+    expect(queuedText()).toBe('deliberate speak');
+  });
+
+  it('should clear the queue when a gesture-carried speak is allowed', () => {
+    rv.speak('welcome message');
+    expect(queuedText()).toBe('welcome message');
+
+    stubActivation(true);
+    rv.speak('button text');
+
+    expect(queuedText()).toBeNull();
+  });
+
+  it('should leave the queue alone when an allowed speak carries no gesture', () => {
+    rv.speak('welcome message');
+    rv.disablePermissionPopup = true;
+    rv.speak('feature speech');
+
+    expect(queuedText()).toBe('welcome message');
+  });
+});
+
 describe('resolveVoice hook', () => {
   let rv: ResponsiveVoice;
 

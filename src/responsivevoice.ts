@@ -331,6 +331,17 @@ export class ResponsiveVoice extends ResponsiveVoiceCore {
   }
 
   /**
+   * Set default options for the permission popup, merged over previous calls;
+   * applies to automatic prompts and later {@link showPermissionPopup} calls
+   */
+  setPermissionPopupOptions(options: PermissionPopupOptions): void {
+    this.permissionPopup.defaultOptions = {
+      ...this.permissionPopup.defaultOptions,
+      ...options,
+    };
+  }
+
+  /**
    * Show the permission popup manually
    */
   showPermissionPopup(options: PermissionPopupOptions = {}): void {

@@ -35,12 +35,16 @@ import {
 import { EventEmitter, type GenericEventCallback } from './events';
 import { dispatchReadyEvent, getGlobalApiEndpoint, getGlobalApiKey } from './globals';
 import {
+  armGestureOnce,
+  hasTransientActivation,
   needsiOSUnlock,
   type PermissionConfig,
   PermissionManager,
   PermissionManagerAbortedError,
   PermissionPopup,
   type PermissionPopupOptions,
+  type PlaybackCapabilities,
+  probePlaybackCapabilities,
   unlockiOSAudio,
 } from './permissions';
 import { detectPlatform, extractPlatformVersionInfo, type PlatformInfo } from './platform';
@@ -348,6 +352,9 @@ export class ResponsiveVoiceCore {
   protected readonly callbackRegistry: WeakMap<Utterance, CallContext> = new WeakMap();
   protected _clickEventDetected = false;
   private _speechSynthesisNotAllowedError = false;
+
+  /** Playback probe verdict; null until the probes resolve */
+  private _capabilities: PlaybackCapabilities | null = null;
   private _lastSpeakArgs: {
     text: string;
     voiceName?: string;
@@ -405,6 +412,7 @@ export class ResponsiveVoiceCore {
     this.engineManager = new EngineManager({
       eventEmitter: this.eventEmitter,
       forceFallback,
+      isAudioAutoplayAllowed: () => this._capabilities?.audio === 'allowed',
     });
 
     // Initialize voice resolver
@@ -714,6 +722,7 @@ export class ResponsiveVoiceCore {
         apiBaseUrl: resolvedBaseUrl,
         eventEmitter: this.eventEmitter,
         forceFallback: merged.forceFallback ?? false,
+        isAudioAutoplayAllowed: () => this._capabilities?.audio === 'allowed',
         fallbackConfig: {
           apiClient: this.apiClient ?? undefined,
           transport: this.transport,
@@ -736,6 +745,19 @@ export class ResponsiveVoiceCore {
 
   /** Fetch voice data from the API, apply config, and emit ready. */
   private async fetchVoicesAndActivate(): Promise<void> {
+    // Not awaited: on a browser that never starts an utterance the probe would
+    // hold OnReady for its full timeout. Until it resolves, the gate treats
+    // the verdict as unknown.
+    void probePlaybackCapabilities()
+      .then((capabilities) => {
+        this._capabilities = capabilities;
+        debugLog('Playback capabilities', capabilities);
+        if (capabilities.speech === 'unusable') {
+          this.engineManager?.markNativeUnusable();
+        }
+      })
+      .catch(() => {});
+
     await this.voiceResolver.waitForBrowserVoices();
 
     if (this.demoMode) {
@@ -882,14 +904,26 @@ export class ResponsiveVoiceCore {
       return;
     }
 
+    // Queue policy, keyed on the gesture: a blocked speak may claim an empty
+    // queue, but only a gesture-carried one may displace it (incidental speech
+    // like link hovers must not overwrite a queued welcome message), and a
+    // gesture-carried allowed speak supersedes whatever is queued.
+    const gestureCarried = hasTransientActivation();
+
     if (!this.checkSpeechAllowed()) {
-      const voiceName = typeof voiceOrParams === 'string' ? voiceOrParams : this.defaultVoice;
-      this.permissionPopup.scheduledSpeak = {
-        text,
-        voiceName,
-        parameters: params as Record<string, unknown>,
-      };
+      if (this.permissionPopup.scheduledSpeak === null || gestureCarried) {
+        const voiceName = typeof voiceOrParams === 'string' ? voiceOrParams : this.defaultVoice;
+        this.permissionPopup.scheduledSpeak = {
+          text,
+          voiceName,
+          parameters: params as Record<string, unknown>,
+        };
+      }
       return;
+    }
+
+    if (gestureCarried) {
+      this.permissionPopup.scheduledSpeak = null;
     }
 
     this._lastSpeakArgs = {
@@ -1045,6 +1079,8 @@ export class ResponsiveVoiceCore {
       isForcedFallback: this.engineManager.isForceFallback(),
       clickEventDetected: this._clickEventDetected,
       speechSynthesisNotAllowedError: this._speechSynthesisNotAllowedError,
+      capabilities: this._capabilities,
+      transientActivation: hasTransientActivation(),
     });
   }
 
@@ -1514,6 +1550,10 @@ export class ResponsiveVoiceCore {
 
   protected setupEngineCallbacks(): void {
     this.engineManager.onStart = (utterance: Utterance) => {
+      // Speech is audible, so the prompt has nothing left to recover,
+      // whichever route reached playback.
+      this.permissionPopup.onSpeechStarted();
+
       const call = this.callbackRegistry.get(utterance);
       // Swallow events from cancelled or unknown contexts so a late-firing
       // onStart from a preempted utterance cannot masquerade as the new
@@ -1618,22 +1658,13 @@ export class ResponsiveVoiceCore {
   }
 
   private setupClickEventDetection(): void {
-    if (typeof document === 'undefined') {
-      return;
-    }
-
-    const interactionEvents = ['click', 'touchstart', 'touchend', 'keydown'];
-
-    const handleInteraction = (): void => {
+    // Guarded because the popup's onClickEvent can set the flag first.
+    armGestureOnce(() => {
       if (!this._clickEventDetected) {
         this._clickEventDetected = true;
         this.eventEmitter.emit('OnClickEvent', {});
       }
-    };
-
-    for (const eventType of interactionEvents) {
-      document.addEventListener(eventType, handleInteraction, { passive: true, once: true });
-    }
+    });
   }
 
   private handleSpeechError(error: unknown, utterance?: Utterance): void {

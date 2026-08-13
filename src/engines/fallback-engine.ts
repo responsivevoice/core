@@ -186,6 +186,18 @@ export class FallbackEngine implements ISpeechEngine {
     return this.isSupported();
   }
 
+  /**
+   * Whether synthesis can actually be requested.
+   *
+   * {@link isSupported} only reports audio-element support; without credentials
+   * a request would fail at the API client.
+   *
+   * @returns True when the environment supports playback and a key is present
+   */
+  canSynthesize(): boolean {
+    return this.isSupported() && (this.apiClient != null || Boolean(this.config.apiKey));
+  }
+
   /** {@inheritDoc ISpeechEngine.speak} */
   async speak(utterance: Utterance): Promise<void> {
     if (!this.isSupported()) {

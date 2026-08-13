@@ -38,6 +38,8 @@ function createMockFallbackEngine() {
     name: 'Fallback Audio',
     type: 'fallback' as const,
     ...createMockEngineBase(),
+    // Defaults to credentialed; tests that need demo mode override it.
+    canSynthesize: vi.fn(() => true),
     dispose: vi.fn(),
   };
 }
@@ -304,6 +306,170 @@ describe('EngineManager', () => {
       await manager.speak(createTestUtterance(), voice);
 
       expect(manager.getActiveEngineType()).toBe('fallback');
+    });
+
+    it('should fall back to the server engine when native speech fails', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      const nativeEngine = manager.getNativeEngine();
+      const fallbackEngine = manager.getFallbackEngine();
+      vi.mocked(nativeEngine.speak).mockRejectedValueOnce(
+        new Error('Speech synthesis stuck - browser may need restart')
+      );
+
+      await manager.speak(createTestUtterance());
+
+      expect(fallbackEngine.speak).toHaveBeenCalledWith(createTestUtterance());
+      expect(manager.getActiveEngineType()).toBe('fallback');
+    });
+
+    it('should not surface the native error when the fallback succeeds', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      const onError = vi.fn();
+      manager.onError = onError;
+      vi.mocked(manager.getNativeEngine().speak).mockRejectedValueOnce(new Error('stuck'));
+
+      await manager.speak(createTestUtterance());
+
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('should rethrow when the fallback also fails', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      vi.mocked(manager.getNativeEngine().speak).mockRejectedValueOnce(new Error('stuck'));
+      vi.mocked(manager.getFallbackEngine().speak).mockRejectedValueOnce(new Error('http 500'));
+
+      await expect(manager.speak(createTestUtterance())).rejects.toThrow('http 500');
+    });
+
+    it('should keep later utterances off native once it has failed', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      const nativeEngine = manager.getNativeEngine();
+      vi.mocked(nativeEngine.speak).mockRejectedValueOnce(new Error('stuck'));
+      const nativeVoice: VoiceMatch = {
+        name: 'UK English Female',
+        lang: 'en-GB',
+        hasNativeVoice: true,
+        hasFallbackVoice: true,
+      };
+
+      await manager.speak(createTestUtterance(), nativeVoice);
+      vi.mocked(nativeEngine.speak).mockClear();
+
+      // A native-capable voice must no longer route back to the broken engine.
+      await manager.speak(createTestUtterance(), nativeVoice);
+
+      expect(nativeEngine.speak).not.toHaveBeenCalled();
+      expect(manager.getActiveEngineType()).toBe('fallback');
+    });
+
+    it('should skip native entirely once marked unusable, with no stuck timeout', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      const nativeEngine = manager.getNativeEngine();
+      manager.markNativeUnusable();
+
+      await manager.speak(createTestUtterance(), {
+        name: 'UK English Female',
+        lang: 'en-GB',
+        hasNativeVoice: true,
+        hasFallbackVoice: true,
+      });
+
+      expect(nativeEngine.speak).not.toHaveBeenCalled();
+      expect(manager.getFallbackEngine().speak).toHaveBeenCalled();
+    });
+
+    it('should surface the native error when there is no key to fall back on', async () => {
+      const manager = new EngineManager({ eventEmitter });
+      const fallbackEngine = manager.getFallbackEngine();
+      vi.mocked(fallbackEngine.canSynthesize).mockReturnValue(false);
+      vi.mocked(manager.getNativeEngine().speak).mockRejectedValueOnce(
+        new Error('Speech synthesis stuck - browser may need restart')
+      );
+
+      await expect(manager.speak(createTestUtterance())).rejects.toThrow('Speech synthesis stuck');
+      expect(fallbackEngine.speak).not.toHaveBeenCalled();
+    });
+
+    describe('unactivated Chromium pre-flight', () => {
+      const CHROME_UA =
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 ' +
+        '(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+
+      const stubActivation = (hasBeenActive: boolean) => {
+        vi.stubGlobal('navigator', {
+          ...navigator,
+          userAgent: CHROME_UA,
+          userActivation: { hasBeenActive },
+        });
+        resetPlatformInfo();
+      };
+
+      beforeEach(() => {
+        stubActivation(false);
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        resetPlatformInfo();
+      });
+
+      it('should never enqueue a native utterance, which poisons some queues', async () => {
+        const manager = new EngineManager({ eventEmitter });
+        const nativeEngine = manager.getNativeEngine();
+
+        await manager.speak(createTestUtterance());
+
+        expect(nativeEngine.speak).not.toHaveBeenCalled();
+        expect(manager.getFallbackEngine().speak).toHaveBeenCalled();
+      });
+
+      it('should reject as not-allowed when there is no fallback either', async () => {
+        const manager = new EngineManager({ eventEmitter });
+        vi.mocked(manager.getFallbackEngine().canSynthesize).mockReturnValue(false);
+
+        await expect(manager.speak(createTestUtterance())).rejects.toThrow('not-allowed');
+        expect(manager.getNativeEngine().speak).not.toHaveBeenCalled();
+      });
+
+      it('should keep the not-allowed marker when the fallback fails too', async () => {
+        const manager = new EngineManager({ eventEmitter });
+        vi.mocked(manager.getFallbackEngine().speak).mockRejectedValueOnce(
+          new Error('play() blocked by autoplay policy')
+        );
+
+        await expect(manager.speak(createTestUtterance())).rejects.toThrow(/not-allowed/);
+      });
+
+      it('should attempt native unactivated when autoplay standing exempts it', async () => {
+        // High Media Engagement exempts speech from the activation requirement;
+        // refusing pre-flight there would regress origins that autoplay fine.
+        const manager = new EngineManager({
+          eventEmitter,
+          isAudioAutoplayAllowed: () => true,
+        });
+
+        await manager.speak(createTestUtterance());
+
+        expect(manager.getNativeEngine().speak).toHaveBeenCalled();
+      });
+
+      it('should attempt native once activation exists', async () => {
+        stubActivation(true);
+        const manager = new EngineManager({ eventEmitter });
+
+        await manager.speak(createTestUtterance());
+
+        expect(manager.getNativeEngine().speak).toHaveBeenCalled();
+      });
+    });
+
+    it('should not retry when the fallback engine was already active', async () => {
+      const manager = new EngineManager({ eventEmitter, forceFallback: true });
+      const fallbackEngine = manager.getFallbackEngine();
+      vi.mocked(fallbackEngine.speak).mockRejectedValueOnce(new Error('http 500'));
+
+      await expect(manager.speak(createTestUtterance())).rejects.toThrow('http 500');
+      expect(fallbackEngine.speak).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -46,13 +46,23 @@ export interface PermissionConfig {
 
 // @public
 export interface PermissionPopupOptions {
+    // @deprecated
     allowLabel?: string;
     appendTo?: HTMLElement;
     classPrefix?: string;
+    collapseAfterMs?: number | null;
+    // @deprecated
     denyLabel?: string;
+    gestureGraceMs?: number;
+    label?: string;
+    mobileOffset?: number;
+    offset?: number;
     position?: 'top' | 'bottom';
     renderPopup?: (onAllow: () => void, onDeny: () => void) => HTMLElement;
+    // @deprecated
     textOverride?: string;
+    tooltip?: string;
+    // @deprecated
     urlOverride?: string;
 }
 
@@ -163,6 +173,7 @@ export class ResponsiveVoice extends ResponsiveVoiceCore {
     setDefaultVoice(voice: string): void;
     setForceFallback(force: boolean): void;
     setOutputDevice(deviceId: string): Promise<void>;
+    setPermissionPopupOptions(options: PermissionPopupOptions): void;
     setServiceEnabled(service: number, enabled: boolean): void;
     setServicePriority(priority: number[]): void;
     setTextReplacements(rules: TextReplacementRule[] | null): void;

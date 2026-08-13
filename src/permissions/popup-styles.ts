@@ -1,104 +1,125 @@
 /**
- * Permission Popup CSS Styles
+ * Listen Prompt CSS Styles
  *
- * Inline styles for the permission notification popup.
- * These styles are injected when the popup is shown.
+ * Injected when the prompt is first shown. Anchor edge and offsets are read
+ * from the element at match time, so the sheet is static.
  */
 
 /**
- * Generate CSS styles with a custom class prefix and position.
+ * Generate CSS styles with a custom class prefix.
  *
  * @param prefix - CSS class prefix (default: "rv")
- * @param position - Fixed position: "top" or "bottom" (default: "bottom")
  */
-export function generatePopupStyles(prefix = 'rv', position: 'top' | 'bottom' = 'bottom'): string {
-  const positionRule = position === 'top' ? 'top: 0;' : 'bottom: 0;';
-
+export function generatePopupStyles(prefix = 'rv'): string {
   return `
-.${prefix}Notification {
+.${prefix}ListenPrompt {
   position: fixed;
-  background-color: #fff;
-  text-align: center;
-  font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 400;
-  line-height: 1.5;
-  box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.19);
-  z-index: 10000;
-  width: 100vw;
-  left: 0;
-  ${positionRule}
-  font-size: 1rem;
-  padding-bottom: 0.5em;
-  padding-right: 0.5em;
-}
-
-.${prefix}ButtonRow {
-  padding-right: 2em;
-  padding-bottom: 1em;
-  text-align: right;
-  font-size: medium;
-}
-
-.${prefix}Button {
-  cursor: pointer;
-  display: inline-block;
-  margin-left: 1em;
-  padding: 0.8em 2em;
-  border-radius: 3px;
-  font-size: small;
-}
-
-.${prefix}ButtonAllow {
-  border: none;
-  background-color: #2b8cff;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 42px;
+  padding: 0 15px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
   color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  cursor: pointer;
+  z-index: 2147483647;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease, background 180ms ease, box-shadow 180ms ease,
+    padding 180ms ease, height 180ms ease;
 }
 
-.${prefix}ButtonDeny {
-  border: 1px solid #2b8cff;
-  color: #2b8cff;
-  background-color: #fff;
+.${prefix}ListenPrompt[data-rv-listen-edge='bottom'] {
+  bottom: var(--${prefix}-listen-offset, 20px);
 }
 
-.${prefix}TextRow {
-  padding-top: 1em;
-  padding-bottom: 2em;
+.${prefix}ListenPrompt[data-rv-listen-edge='top'] {
+  top: var(--${prefix}-listen-offset, 20px);
 }
 
-@media (min-width: 576px) {
-  .${prefix}Notification {
-    width: 60vw;
-    left: 20vw;
+.${prefix}ListenPrompt.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.${prefix}ListenPrompt:hover {
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.${prefix}ListenPrompt:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 3px;
+}
+
+.${prefix}ListenPromptIcon {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.${prefix}ListenPromptIcon svg {
+  width: 23px;
+  height: 23px;
+  display: block;
+  color: currentColor;
+}
+
+.${prefix}ListenPromptText {
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.${prefix}ListenPrompt.is-collapsed {
+  height: 34px;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.${prefix}ListenPrompt.is-collapsed:hover {
+  background: transparent;
+}
+
+.${prefix}ListenPrompt.is-collapsed .${prefix}ListenPromptIcon svg {
+  width: 30px;
+  height: 30px;
+  color: #fff;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.75)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+.${prefix}ListenPrompt.is-collapsed .${prefix}ListenPromptText {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .${prefix}ListenPrompt[data-rv-listen-edge='bottom'] {
+    bottom: var(--${prefix}-listen-offset-mobile, 14px);
   }
-}
 
-@media (min-width: 768px) {
-  .${prefix}Notification {
-    width: 50vw;
-    left: 25vw;
-  }
-}
-
-@media (min-width: 992px) {
-  .${prefix}Notification {
-    width: 40vw;
-    left: 30vw;
-  }
-}
-
-@media (min-width: 1200px) {
-  .${prefix}Notification {
-    width: 30vw;
-    left: 35vw;
+  .${prefix}ListenPrompt[data-rv-listen-edge='top'] {
+    top: var(--${prefix}-listen-offset-mobile, 14px);
   }
 }`.trim();
 }
 
 /**
- * Default CSS styles for the permission popup (rv prefix, bottom position).
+ * Default CSS styles for the listen prompt (rv prefix).
  * Pre-generated for zero-cost default path.
  */
-export const POPUP_STYLES = generatePopupStyles('rv', 'bottom');
+export const POPUP_STYLES = generatePopupStyles('rv');
 
 /**
  * Style element ID for cleanup
