@@ -1,5 +1,13 @@
 # @responsivevoice/core
 
+## 2.2.0
+
+### Minor Changes
+
+- Replace the ALLOW/DENY permission popup with a "Tap to Listen" prompt that recovers blocked speech on any gesture, fall back to the server engine when native synthesis fails, and use runtime autoplay probes so neither the prompt nor a doomed native attempt happens when it cannot help.
+
+  Deprecates `urlOverride`, `textOverride`, and `denyLabel` (now no-ops with no slot in the new prompt) and `allowLabel` in favour of the new `label` option.
+
 ## 2.1.0
 
 ### Minor Changes
