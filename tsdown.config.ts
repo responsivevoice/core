@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { decode, encode } from '@jridgewell/sourcemap-codec';
 import babel from '@rollup/plugin-babel';
-import { defineConfig } from 'tsdown';
+import { defineConfig, type Rolldown } from 'tsdown';
 import { bannerFor } from './banner.ts';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
@@ -23,6 +24,47 @@ const legacyTargets = Object.fromEntries(
 );
 const banner = bannerFor(import.meta.url);
 const define = { __RV_CORE_VERSION__: JSON.stringify(version) };
+
+function escapeNonAscii(code: string): string {
+  // Consumes escape pairs whole so `\é` becomes `\u00e9`, not `\\u00e9`.
+  return code.replace(/\\?[\u0080-\uffff]|\\[\s\S]/g, (match) => {
+    const unit = match.charCodeAt(match.length - 1);
+    return unit > 0x7f ? `\\u${unit.toString(16).padStart(4, '0')}` : match;
+  });
+}
+
+/** Moves generated columns to where {@link escapeNonAscii} puts them. */
+function shiftMappings(mappings: string, code: string): string {
+  const lines = code.split('\n');
+  const decoded = decode(mappings);
+  decoded.forEach((segments, i) => {
+    let position = 0;
+    let shifted = 0;
+    for (const segment of segments) {
+      shifted += escapeNonAscii(lines[i].slice(position, segment[0])).length;
+      position = segment[0];
+      segment[0] = shifted;
+    }
+  });
+  return encode(decoded);
+}
+
+/** Emits ASCII-only code, so a classic script loads under any page or response charset. */
+const asciiOutput: Rolldown.Plugin = {
+  name: 'ascii-output',
+  generateBundle(_options, bundle) {
+    for (const chunk of Object.values(bundle)) {
+      if (chunk.type !== 'chunk') continue;
+      const map = bundle[`${chunk.fileName}.map`];
+      if (map?.type === 'asset') {
+        const json = JSON.parse(String(map.source));
+        json.mappings = shiftMappings(json.mappings, chunk.code);
+        map.source = JSON.stringify(json);
+      }
+      chunk.code = escapeNonAscii(chunk.code);
+    }
+  },
+};
 
 export default defineConfig([
   // ESM + CJS bundles
@@ -71,6 +113,7 @@ export default defineConfig([
       /^core-js/,
     ],
     plugins: [
+      asciiOutput,
       babel({
         babelHelpers: 'bundled',
         // Only process core's own source files — workspace dep dist files

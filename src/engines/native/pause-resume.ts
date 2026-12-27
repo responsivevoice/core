@@ -70,8 +70,8 @@ const LATIN_CHARS_PER_SEC = 14;
 const SYLLABIC_CHARS_PER_SEC = 6;
 const IDEOGRAPH_CHARS_PER_SEC = 3.4;
 
-const IDEOGRAPHIC = /[㐀-䶿一-鿿豈-﫿]/;
-const SYLLABIC = /[぀-ヿ가-힯]/;
+const IDEOGRAPHIC = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const SYLLABIC = /[\u3040-\u30ff\uac00-\ud7af]/;
 
 function charsPerSecFor(text: string): number {
   if (IDEOGRAPHIC.test(text)) return IDEOGRAPH_CHARS_PER_SEC;
