@@ -94,6 +94,8 @@
   "pnpm": {
     "overrides": {
       "defu@<=6.1.4": ">=6.1.5",
+      "@astrojs/markdown-satteri": "0.3.6",
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0",
       "yaml@>=2.0.0 <2.8.3": "^2.8.3",
       "@mdn/browser-compat-data": "^8.0.7"
     }
