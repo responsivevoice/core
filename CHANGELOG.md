@@ -1,5 +1,11 @@
 # @responsivevoice/core
 
+## 2.2.1
+
+### Patch Changes
+
+- Load the browser bundle correctly on pages that don't declare a UTF-8 charset.
+
 ## 2.2.0
 
 ### Minor Changes
