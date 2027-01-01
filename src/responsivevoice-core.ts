@@ -71,7 +71,7 @@ const VERIFY_WAIT_MAX_MS = 15000;
 const STANDARD_FALLBACK_LIMIT = 400;
 const BYOK_MIN_LIMIT = 400;
 const BYOK_MAX_LIMIT = 4000;
-const BYOK_SERVICES: ReadonlySet<string> = new Set(['gwn', 'msv', 'oai']);
+const BYOK_SERVICES: ReadonlySet<string> = new Set(['gwn', 'msv', 'oai', 'elv']);
 const CJK_CHARACTER_LIMIT = 80;
 
 import {
